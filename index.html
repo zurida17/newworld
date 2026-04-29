@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hex Tactics - Пошаговая стратегия</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: #1a1a1a;
+            color: #fff;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            display: flex;
+            height: 100vh;
+        }
+
+        #gameCanvas {
+            flex: 1;
+            background: #0a0a0a;
+            cursor: crosshair;
+        }
+
+        #ui {
+            width: 350px;
+            background: #2a2a2a;
+            border-left: 2px solid #444;
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+        }
+
+        .section {
+            padding: 15px;
+            border-bottom: 1px solid #444;
+        }
+
+        .section h2 {
+            font-size: 14px;
+            color: #4af;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+            font-size: 13px;
+        }
+
+        .stat-label {
+            color: #aaa;
+        }
+
+        .stat-value {
+            color: #4af;
+            font-weight: bold;
+        }
+
+        .button-group {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        button {
+            padding: 10px;
+            background: #1a4d7f;
+            color: #4af;
+            border: 1px solid #4af;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+            transition: all 0.2s;
+        }
+
+        button:hover {
+            background: #2a6daf;
+            box-shadow: 0 0 10px rgba(68, 170, 255, 0.5);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        button.full {
+            grid-column: 1 / -1;
+        }
+
+        .buildings-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        .building-btn {
+            padding: 8px;
+            background: #1a3a5f;
+            border: 1px solid #337;
+            font-size: 11px;
+            text-align: center;
+        }
+
+        .building-btn.building-btn-active {
+            background: #2a5a9f;
+            border-color: #4af;
+        }
+
+        .units-list {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-top: 10px;
+            font-size: 12px;
+        }
+
+        .unit-item {
+            background: #1a3a5f;
+            padding: 8px;
+            border: 1px solid #337;
+            border-radius: 3px;
+            text-align: center;
+        }
+
+        #gameStatus {
+            padding: 15px;
+            background: #1a5a3f;
+            border-bottom: 1px solid #444;
+            font-weight: bold;
+        }
+
+        #connectionStatus {
+            padding: 10px;
+            background: #5a3a1f;
+            border-bottom: 1px solid #444;
+            font-size: 12px;
+        }
+
+        #connectionStatus.connected {
+            background: #1a5a3f;
+            color: #4f4;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal.active {
+            display: flex;
+        }
+
+        .modal-content {
+            background: #2a2a2a;
+            padding: 30px;
+            border-radius: 8px;
+            border: 2px solid #4af;
+            max-width: 400px;
+        }
+
+        .modal-content h1 {
+            color: #4af;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .modal-content input {
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            background: #1a1a1a;
+            border: 1px solid #444;
+            color: #fff;
+            border-radius: 4px;
+        }
+
+        .modal-content button {
+            width: 100%;
+            margin-top: 10px;
+        }
+
+        .modal-code {
+            background: #1a1a1a;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 15px 0;
+            text-align: center;
+            font-size: 16px;
+            font-weight: bold;
+            color: #4f4;
+            font-family: monospace;
+        }
+
+        .modal-small-text {
+            font-size: 12px;
+            color: #aaa;
+            margin: 10px 0;
+        }
+
+        .turn-indicator {
+            padding: 10px;
+            background: #3a5f1f;
+            color: #4f4;
+            text-align: center;
+            font-weight: bold;
+            border-bottom: 1px solid #444;
+        }
+
+        .turn-indicator.enemy-turn {
+            background: #5f3a1f;
+            color: #f84;
+        }
+
+        .info-text {
+            font-size: 12px;
+            color: #aaa;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="connectionStatus">❌ Не подключено</div>
+            <div id="gameStatus">🎮 Ожидание подключения...</div>
+            <div class="turn-indicator" id="turnIndicator">Ходит игрок 1</div>
+            
+            <div class="section">
+                <h2>Ресурсы</h2>
+                <div class="stat-row">
+                    <span class="stat-label">🌾 Еда:</span>
+                    <span class="stat-value" id="foodValue">100</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-label">⚒️ Золото:</span>
+                    <span class="stat-value" id="goldValue">50</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-label">🪨 Камень:</span>
+                    <span class="stat-value" id="stoneValue">50</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-label">👥 Население:</span>
+                    <span class="stat-value" id="populationValue">10</span>
+                </div>
+            </div>
+
+            <div class="section">
+                <h2>Зданий</h2>
+                <div class="buildings-grid" id="buildingsGrid"></div>
+            </div>
+
+            <div class="section">
+                <h2>Юниты</h2>
+                <div class="units-list" id="unitsList"></div>
+                <div class="button-group">
+                    <button onclick="selectUnit('soldier')">🗡️ Воин</button>
+                    <button onclick="selectUnit('archer')">🏹 Лучник</button>
+                </div>
+            </div>
+
+            <div class="section">
+                <h2>Сеть</h2>
+                <button class="full" onclick="showNetworkModal()">🌐 Создать/Присоединиться</button>
+                <div class="info-text" id="playerInfo">Игроки: 0/2</div>
+            </div>
+
+            <div class="section">
+                <button class="full" onclick="endTurn()">✓ Завершить ход</button>
+                <button class="full" onclick="saveGame()">💾 Сохранить</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно сети -->
+    <div id="networkModal" class="modal">
+        <div class="modal-content">
+            <h1>Присоединиться к игре</h1>
+            <p class="modal-small-text">Режим: Peer-to-Peer без сервера</p>
+            
+            <div id="gameCodeDisplay" style="display: none;">
+                <p>Поделитесь этим кодом с противником:</p>
+                <div class="modal-code" id="gameCode"></div>
+                <button class="full" onclick="copyGameCode()">📋 Скопировать</button>
+                <p class="modal-small-text">Ожидание подключения...</p>
+            </div>
+
+            <div id="gameCodeInput" style="display: none;">
+                <p>Введите код комнаты:</p>
+                <input type="text" id="gameCodeField" placeholder="Пример: ABC123XYZ" maxlength="20">
+                <button class="full" onclick="joinGameByCode()">Присоединиться</button>
+            </div>
+
+            <div id="networkOptions">
+                <button class="full" onclick="createNewGame()">➕ Создать новую игру</button>
+                <button class="full" onclick="joinExistingGame()">➕ Присоединиться к игре</button>
+                <button class="full" onclick="closeNetworkModal()">✕ Закрыть</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="game.js"></script>
+</body>
+</html>
