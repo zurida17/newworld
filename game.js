@@ -41,9 +41,7 @@ let gameState = {
     moveHistory: []
 };
 
-let peerConnection = null;
-let dataChannel = null;
-let iceCandidates = [];
+// Синхронизация через localStorage вместо WebRTC
 
 // ==================== УТИЛИТЫ ====================
 function generateId() {
@@ -163,14 +161,14 @@ function moveUnit(unit, targetHex) {
         }
         
         // Отправить ход противнику
-        if (peerConnection && dataChannel) {
-            dataChannel.send(JSON.stringify({
+        if (window.sendGameMessage) {
+            window.sendGameMessage({
                 type: 'move',
                 unitId: unit.id,
                 q: unit.q,
                 r: unit.r,
                 moves: unit.moves
-            }));
+            });
         }
     }
     
@@ -215,12 +213,14 @@ function endTurn() {
     gameState.resources.population = Math.min(gameState.resources.population + 1, 50);
     
     // Отправить информацию противнику
-    if (peerConnection && dataChannel) {
-        dataChannel.send(JSON.stringify({
+    if (window.sendGameMessage) {
+        window.sendGameMessage({
             type: 'endTurn',
             resources: gameState.resources,
-            units: gameState.units
-        }));
+            units: gameState.units,
+            currentTurn: gameState.currentTurn,
+            turnPlayer: gameState.turnPlayer
+        });
     }
     
     updateUI();
@@ -251,8 +251,18 @@ function createNewGame() {
     document.getElementById('gameCodeDisplay').style.display = 'block';
     document.getElementById('gameCode').textContent = gameState.gameCode;
     
-    // Инициировать WebRTC как создатель
-    initiateWebRTC(true);
+    gameState.playerNumber = 1;
+    gameState.isMyTurn = true;
+    
+    // Сохранить в localStorage для локального обмена
+    localStorage.setItem(`game_${gameState.gameCode}_host`, JSON.stringify({
+        playerId: gameState.playerId,
+        playerNumber: 1,
+        timestamp: Date.now()
+    }));
+    
+    // Проверять подключение второго игрока
+    checkForOpponent();
 }
 
 function joinExistingGame() {
@@ -261,13 +271,34 @@ function joinExistingGame() {
 }
 
 function joinGameByCode() {
-    const code = document.getElementById('gameCodeField').value;
-    if (code) {
-        gameState.gameCode = code;
-        // Инициировать WebRTC как присоединяющийся
-        initiateWebRTC(false);
-        closeNetworkModal();
+    const code = document.getElementById('gameCodeField').value.toUpperCase();
+    if (!code) {
+        alert('Введите код игры');
+        return;
     }
+    
+    gameState.gameCode = code;
+    gameState.playerNumber = 2;
+    gameState.isMyTurn = false;
+    
+    // Проверить что хост существует
+    const hostData = localStorage.getItem(`game_${code}_host`);
+    if (!hostData) {
+        alert('Игра с кодом ' + code + ' не найдена!\nУбедитесь что первый игрок создал игру.');
+        return;
+    }
+    
+    // Сохранить себя
+    localStorage.setItem(`game_${code}_guest`, JSON.stringify({
+        playerId: gameState.playerId,
+        playerNumber: 2
+    }));
+    
+    // Подключиться
+    closeNetworkModal();
+    updateConnectionStatus(true);
+    updateUI();
+    render();
 }
 
 function copyGameCode() {
@@ -277,62 +308,91 @@ function copyGameCode() {
     });
 }
 
-function initiateWebRTC(isInitiator) {
-    const configuration = {
-        iceServers: [
-            { urls: ['stun:stun.l.google.com:19302'] },
-            { urls: ['stun:stun1.l.google.com:19302'] }
-        ]
-    };
-    
-    peerConnection = new RTCPeerConnection(configuration);
-    
-    peerConnection.onicecandidate = (event) => {
-        if (event.candidate) {
-            iceCandidates.push(event.candidate);
-            // Отправить через другой канал (например, QR код или копирование вручную)
-            console.log('ICE Candidate:', event.candidate);
+function checkForOpponent() {
+    const checkInterval = setInterval(() => {
+        const guestData = localStorage.getItem(`game_${gameState.gameCode}_guest`);
+        if (guestData) {
+            const guest = JSON.parse(guestData);
+            gameState.opponent = guest.playerId;
+            updateConnectionStatus(true);
+            closeNetworkModal();
+            clearInterval(checkInterval);
+            updateUI();
+            render();
+            alert('Противник подключился! 🎉');
         }
-    };
+    }, 500);
     
-    if (isInitiator) {
-        dataChannel = peerConnection.createDataChannel('gameData');
-        setupDataChannel();
-        
-        peerConnection.createOffer().then(offer => {
-            peerConnection.setLocalDescription(offer);
-            // Показать offer как QR или текст для копирования
-            console.log('Offer:', JSON.stringify(offer));
-        });
-    } else {
-        peerConnection.ondatachannel = (event) => {
-            dataChannel = event.channel;
-            setupDataChannel();
-        };
-    }
+    // Остановить проверку через 5 минут
+    setTimeout(() => clearInterval(checkInterval), 5 * 60 * 1000);
 }
 
-function setupDataChannel() {
-    dataChannel.onopen = () => {
-        updateConnectionStatus(true);
-        gameState.playerNumber = 2;
-        gameState.isMyTurn = false;
-        
-        // Отправить информацию о подключении
-        dataChannel.send(JSON.stringify({
-            type: 'connected',
-            playerId: gameState.playerId,
-            playerNumber: gameState.playerNumber
+function initiateWebRTC(isInitiator) {
+    // Используем localStorage как простой signaling сервер
+    const channelName = `game_${gameState.gameCode}_sync`;
+    
+    // Стартуем синхронизацию через localStorage
+    if (isInitiator) {
+        // Хост инициирует синхронизацию
+        localStorage.setItem(`${channelName}_host_ready`, JSON.stringify({
+            timestamp: Date.now(),
+            playerId: gameState.playerId
         }));
+    } else {
+        // Гость подтверждает готовность
+        localStorage.setItem(`${channelName}_guest_ready`, JSON.stringify({
+            timestamp: Date.now(),
+            playerId: gameState.playerId
+        }));
+    }
+    
+    // Проверять статус подключения
+    checkConnectionStatus(channelName);
+}
+
+function checkConnectionStatus(channelName) {
+    const checkInterval = setInterval(() => {
+        const hostReady = localStorage.getItem(`${channelName}_host_ready`);
+        const guestReady = localStorage.getItem(`${channelName}_guest_ready`);
+        
+        if (hostReady && guestReady) {
+            // Оба игрока готовы
+            clearInterval(checkInterval);
+            setupLocalDataSync(channelName);
+        }
+    }, 100);
+}
+
+function setupLocalDataSync(channelName) {
+    // Устанавливаем синхронизацию через localStorage
+    window.addEventListener('storage', (e) => {
+        if (e.key && e.key.startsWith(channelName)) {
+            try {
+                const message = JSON.parse(e.newValue);
+                if (message.type === 'move' || message.type === 'endTurn' || message.type === 'connected') {
+                    handleGameMessage(message);
+                }
+            } catch (err) {
+                console.log('Invalid message:', err);
+            }
+        }
+    });
+    
+    // Вспомогательная функция для отправки данных
+    window.sendGameMessage = function(message) {
+        const timestamp = Date.now() + Math.random();
+        localStorage.setItem(`${channelName}_msg_${timestamp}`, JSON.stringify(message));
+        
+        // Очистить старые сообщения
+        setTimeout(() => {
+            try {
+                localStorage.removeItem(`${channelName}_msg_${timestamp}`);
+            } catch (e) {}
+        }, 5000);
     };
     
-    dataChannel.onmessage = (event) => {
-        handleGameMessage(JSON.parse(event.data));
-    };
-    
-    dataChannel.onclose = () => {
-        updateConnectionStatus(false);
-    };
+    updateConnectionStatus(true);
+    gameState.opponent = true;
 }
 
 function handleGameMessage(message) {
@@ -355,7 +415,8 @@ function handleGameMessage(message) {
             gameState.opponent_resources = message.resources;
             gameState.units = message.units;
             gameState.isMyTurn = true;
-            gameState.turnPlayer = gameState.turnPlayer === 1 ? 2 : 1;
+            gameState.turnPlayer = message.turnPlayer;
+            gameState.currentTurn = message.currentTurn;
             updateUI();
             break;
     }

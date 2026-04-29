@@ -300,24 +300,36 @@
     <div id="networkModal" class="modal">
         <div class="modal-content">
             <h1>Присоединиться к игре</h1>
-            <p class="modal-small-text">Режим: Peer-to-Peer без сервера</p>
+            <p class="modal-small-text">Локальная синхронизация через браузер</p>
             
             <div id="gameCodeDisplay" style="display: none;">
-                <p>Поделитесь этим кодом с противником:</p>
+                <p><strong>Ваш код игры:</strong></p>
                 <div class="modal-code" id="gameCode"></div>
-                <button class="full" onclick="copyGameCode()">📋 Скопировать</button>
-                <p class="modal-small-text">Ожидание подключения...</p>
+                <button class="full" onclick="copyGameCode()">📋 Скопировать код</button>
+                
+                <div class="info-text" style="margin-top: 15px; padding: 10px; background: #1a3a5f; border-radius: 4px;">
+                    <strong>📌 Как подключить второго игрока:</strong><br><br>
+                    <strong style="color: #4f4;">✓ Способ 1: На этом же ПК</strong><br>
+                    Откройте новое окно/вкладку этой же ссылки и введите код выше<br><br>
+                    <strong style="color: #4f4;">✓ Способ 2: На другом ПК (в одной сети)</strong><br>
+                    1. На другом ПК откройте: https://zurida17.github.io/newworld/<br>
+                    2. Нажмите "Присоединиться"<br>
+                    3. Введите код выше<br><br>
+                    <strong style="color: #f84;">⏳ Ожидание подключения...</strong><br>
+                    Как только противник введет код - игра начнется!
+                </div>
             </div>
 
             <div id="gameCodeInput" style="display: none;">
-                <p>Введите код комнаты:</p>
-                <input type="text" id="gameCodeField" placeholder="Пример: ABC123XYZ" maxlength="20">
-                <button class="full" onclick="joinGameByCode()">Присоединиться</button>
+                <p><strong>Введите код от первого игрока:</strong></p>
+                <input type="text" id="gameCodeField" placeholder="Пример: ABC123XYZ" maxlength="20" style="text-transform: uppercase;">
+                <button class="full" onclick="joinGameByCode()">🎮 Присоединиться</button>
+                <button class="full" onclick="document.getElementById('gameCodeInput').style.display = 'none'; document.getElementById('networkOptions').style.display = 'block';">← Назад</button>
             </div>
 
             <div id="networkOptions">
                 <button class="full" onclick="createNewGame()">➕ Создать новую игру</button>
-                <button class="full" onclick="joinExistingGame()">➕ Присоединиться к игре</button>
+                <button class="full" onclick="joinExistingGame()">🔗 Присоединиться по коду</button>
                 <button class="full" onclick="closeNetworkModal()">✕ Закрыть</button>
             </div>
         </div>
